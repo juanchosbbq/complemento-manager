@@ -777,6 +777,8 @@ export function borrarNeutralizacion(db: DB, localId: string, periodoId: string,
 /** Cortes de vista: un mes aislado, dos primeros meses acumulados, o el trimestre. */
 export type Corte = 'M1' | 'M2' | 'M3' | 'M1+M2' | 'T';
 export function rangoCorte(meses: string[], corte?: string): { desde?: string; hasta?: string } {
+  // Un '+' sin codificar en la URL llega como espacio: 'M1 M2' es 'M1+M2'.
+  corte = corte?.trim().replace(/\s+/g, '+');
   if (!corte || corte === 'T') return {};
   const m = /^M(\d)$/.exec(corte);
   if (m) {

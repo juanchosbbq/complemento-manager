@@ -536,7 +536,7 @@ function Resumen({ periodoId, hasta, onLocal }: { periodoId: string; hasta: stri
   const [filas, setFilas] = useState<any[] | null>(null);
   useEffect(() => {
     setFilas(null);
-    api(`resumen/${periodoId}?corte=${hasta || 'T'}`).then(setFilas);
+    api(`resumen/${periodoId}?corte=${encodeURIComponent(hasta || 'T')}`).then(setFilas);
   }, [periodoId, hasta]);
   if (!filas) return <p className="muted">Calculando…</p>;
   const total = filas.filter(f => f.ok).reduce((s, f) => s + f.pago, 0);
@@ -719,7 +719,7 @@ function Local({
   const local = locales.find(l => l.id === localId);
   const cargar = useCallback(() => {
     setErr('');
-    api(`calculo/${localId}/${periodo.id}?corte=${hasta || 'T'}`)
+    api(`calculo/${localId}/${periodo.id}?corte=${encodeURIComponent(hasta || 'T')}`)
       .then(setCalc)
       .catch(e => {
         setCalc(null);

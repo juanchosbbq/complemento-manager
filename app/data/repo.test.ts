@@ -201,6 +201,7 @@ describe('Vistas por mes y checklist de Dirección', () => {
     const m = ['2026-10', '2026-11', '2026-12'];
     expect(rangoCorte(m, 'M2')).toEqual({ desde: '2026-11', hasta: '2026-11' });
     expect(rangoCorte(m, 'M1+M2')).toEqual({ desde: '2026-10', hasta: '2026-11' });
+    expect(rangoCorte(m, 'M1 M2')).toEqual({ desde: '2026-10', hasta: '2026-11' }); // '+' sin codificar en la URL
     expect(rangoCorte(m, 'T')).toEqual({});
   });
   it('Mes 2 solo cuenta noviembre: octubre queda fuera y el objetivo se prorratea a un mes', () => {
@@ -213,6 +214,11 @@ describe('Vistas por mes y checklist de Dirección', () => {
     expect(k1(m2).valor).toBe(100);
     expect(k1(m2).niveles.objetivo).toBeCloseTo(100, 6); // 300 / 3 meses
     expect(k1(calcular(db, 'L1', 'Q4-2026', 'M1+M2')).valor).toBe(1099);
+    // Diciembre no altera la foto M1+M2; solo entra en el trimestre.
+    guardarMes(db, 'L1', 'Q4-2026', { mes: '2026-12', facturacion_real: 5000 }, 'test');
+    expect(k1(calcular(db, 'L1', 'Q4-2026', 'M1+M2')).valor).toBe(1099);
+    expect(k1(calcular(db, 'L1', 'Q4-2026', 'M1 M2')).valor).toBe(1099);
+    expect(k1(calcular(db, 'L1', 'Q4-2026', 'T')).valor).toBe(6099);
   });
   it('el checklist de Dirección se guarda aparte y no toca el KPI 10', () => {
     const db = dbPrueba();
