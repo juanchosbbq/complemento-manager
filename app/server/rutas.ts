@@ -255,7 +255,8 @@ function rutasDireccion(db: DB, c: Ctx, [r0, r1, r2, r3]: string[]) {
         repo.borrarCompromiso(db, r1, r2, id, quien);
         return { ok: true };
       }
-      repo.guardarCompromiso(db, r1, r2, b, quien);
+      if (b.id && 'estado' in b) repo.evaluarCompromiso(db, r1, r2, Number(b.id), b.estado, quien);
+      else repo.guardarCompromiso(db, r1, r2, b, quien);
       return { ok: true };
     case 'cualitativa':
       repo.guardarCualitativa(db, r1, r2, b, quien);

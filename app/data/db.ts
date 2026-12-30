@@ -197,6 +197,7 @@ export function abrir(ruta = process.env.INCENTIVOS_DB ?? new URL('./incentivos.
   // Migraciones para bases creadas con esquemas anteriores (SQLite no tiene ADD COLUMN IF NOT EXISTS).
   for (const sql of [
     'ALTER TABLE niveles ADD COLUMN llave REAL',
+    'ALTER TABLE compromisos ADD COLUMN estado TEXT', // CUMPLIDO · NO_CUMPLIDO · null = sin evaluar (desde Q1 2027)
     'ALTER TABLE hallazgos ADD COLUMN cerrado_fecha TEXT',
     'ALTER TABLE cualitativa ADD COLUMN nota REAL',
     'ALTER TABLE cualitativa ADD COLUMN justificacion TEXT',

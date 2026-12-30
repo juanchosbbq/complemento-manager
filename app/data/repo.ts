@@ -627,6 +627,19 @@ export function guardarFicha(db: DB, localId: string, periodoId: string, f: Row,
 const leerCompromiso = (db: DB, localId: string, periodoId: string, id: any) =>
   get(db, 'SELECT * FROM compromisos WHERE id = ? AND local_id = ? AND periodo_id = ?', id, localId, periodoId);
 
+/** Desde Q1 2027 los compromisos se evalúan como cumplido / no cumplido. En Q4 2026 siguen contando por fecha de cumplimiento. */
+export const compromisosPorEstado = (p: Row | null | undefined) => !!p && p.inicio >= '2027-01-01';
+
+/** Marca un compromiso como CUMPLIDO o NO_CUMPLIDO, o lo devuelve a «sin evaluar» con null. */
+export function evaluarCompromiso(db: DB, localId: string, periodoId: string, id: number, estado: string | null, autor: string) {
+  if (!compromisosPorEstado(periodo(db, periodoId))) throw new Error('En este trimestre los compromisos cuentan por fecha de cumplimiento');
+  if (estado !== null && estado !== 'CUMPLIDO' && estado !== 'NO_CUMPLIDO') throw new Error('Estado de compromiso no válido');
+  const antes = leerCompromiso(db, localId, periodoId, id);
+  if (!antes) throw new Error('Compromiso no encontrado');
+  run(db, 'UPDATE compromisos SET estado=?, autor=?, ts=? WHERE id=?', estado, autor, ahora(), id);
+  historiar(db, localId, periodoId, 'compromiso', String(id), antes, leerCompromiso(db, localId, periodoId, id), autor);
+}
+
 export function guardarCompromiso(db: DB, localId: string, periodoId: string, c: Row, autor: string) {
   if (c.id) {
     const antes = leerCompromiso(db, localId, periodoId, c.id);
@@ -881,11 +894,14 @@ export function datosPeriodo(db: DB, localId: string, periodoId: string, hastaMe
   const comps = all(db, 'SELECT * FROM compromisos WHERE local_id=? AND periodo_id=?', localId, periodoId).filter(c =>
     enFechas(c.fecha_limite),
   );
-  const enPlazo = (c: Row) => c.fecha_cumplido !== null && c.fecha_cumplido <= c.fecha_limite;
+  const porEstado = compromisosPorEstado(p);
+  const enPlazo = (c: Row) => (porEstado ? c.estado === 'CUMPLIDO' : c.fecha_cumplido !== null && c.fecha_cumplido <= c.fecha_limite);
+  // Lo que Dirección aún no ha evaluado no cuenta ni a favor ni en contra; la liquidación exige evaluarlo todo.
+  const cuenta = (c: Row) => !porEstado || !!c.estado;
   const compromisos = {
-    iniciativasTotal: comps.filter(c => c.tipo === 'INICIATIVA').length,
+    iniciativasTotal: comps.filter(c => c.tipo === 'INICIATIVA' && cuenta(c)).length,
     iniciativasEnPlazo: comps.filter(c => c.tipo === 'INICIATIVA' && enPlazo(c)).length,
-    reportesTotal: comps.filter(c => c.tipo === 'REPORTE').length,
+    reportesTotal: comps.filter(c => c.tipo === 'REPORTE' && cuenta(c)).length,
     reportesEnFecha: comps.filter(c => c.tipo === 'REPORTE' && enPlazo(c)).length,
   };
   const q = get(db, 'SELECT * FROM cualitativa WHERE local_id=? AND periodo_id=?', localId, periodoId);
@@ -984,6 +1000,16 @@ export function calcular(db: DB, localId: string, periodoId: string, corte?: str
 }
 
 export function cerrarLiquidacion(db: DB, localId: string, periodoId: string, fechaExtraccion: string, cerradaPor: string, forzar = false) {
+  if (compromisosPorEstado(periodo(db, periodoId))) {
+    const sin = all(
+      db,
+      'SELECT descripcion FROM compromisos WHERE local_id=? AND periodo_id=? AND estado IS NULL AND fecha_limite <= ?',
+      localId,
+      periodoId,
+      periodo(db, periodoId)!.fin,
+    );
+    if (sin.length) throw new Error(`Marca como cumplido o no cumplido antes de liquidar: ${sin.map(x => x.descripcion).join(', ')}`);
+  }
   const c = calcular(db, localId, periodoId, 'T', true);
   const faltan = c.resultado.kpis.filter(k => k.pendiente && k.pesoEfectivo > 0);
   if (faltan.length && !forzar)
@@ -1120,6 +1146,7 @@ export function datosBrutos(db: DB, localId: string, periodoId: string) {
     hallazgosAbiertos: hallazgosAbiertos(db, localId, periodoId),
     fichas: all(db, 'SELECT * FROM fichas_misterioso WHERE local_id=? AND periodo_id=? ORDER BY fecha', localId, periodoId),
     compromisos: all(db, 'SELECT * FROM compromisos WHERE local_id=? AND periodo_id=? ORDER BY fecha_limite', localId, periodoId),
+    compromisosPorEstado: compromisosPorEstado(periodo(db, periodoId)),
     cualitativa: get(db, 'SELECT * FROM cualitativa WHERE local_id=? AND periodo_id=?', localId, periodoId) ?? null,
     descuentos: all(db, 'SELECT * FROM descuentos_mes WHERE local_id=? AND periodo_id=? ORDER BY mes', localId, periodoId),
     costePersonal: all(db, 'SELECT * FROM coste_personal_mes WHERE local_id=? AND periodo_id=? ORDER BY mes', localId, periodoId),

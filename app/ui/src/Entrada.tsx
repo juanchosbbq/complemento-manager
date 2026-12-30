@@ -619,6 +619,9 @@ function Direccion({ localId, periodoId, datos, onCambio }: Props) {
   const { enviar, Msg } = useEnvio(onCambio);
   const vacio = { tipo: 'REPORTE', descripcion: '', fecha_limite: '', fecha_cumplido: '' };
   const [c, setC] = useState<any>(vacio);
+  const porEstado = datos.compromisosPorEstado; // desde Q1 2027: cumplido / no cumplido
+  const evaluar = (id: number, estado: string | null) =>
+    enviar(`compromiso/${localId}/${periodoId}`, { id, estado }, estado ? 'Compromiso evaluado.' : 'Compromiso sin evaluar.');
   const q = datos.cualitativa ?? {};
   const [nota, setNota] = useState<string>(q.nota ?? '');
   const [just, setJust] = useState<string>(q.justificacion ?? '');
@@ -628,8 +631,11 @@ function Direccion({ localId, periodoId, datos, onCambio }: Props) {
       <section className="panel">
         <h2>Compromisos con dirección</h2>
         <p className="small muted">
-          Iniciativas corporativas (KPI 12a) y reportes (KPI 12b), cada uno con su fecha límite. Está en plazo si la fecha de cumplimiento
-          no supera la límite. Las iniciativas se van acordando mes a mes durante el trimestre.
+          Iniciativas corporativas (KPI 12a) y reportes (KPI 12b), cada uno con su fecha límite.{' '}
+          {porEstado
+            ? 'Al vencer, márcalo como cumplido o no cumplido. Cumplido quiere decir hecho dentro del plazo. Mientras no lo evalúes no cuenta, y no se puede liquidar con alguno sin evaluar.'
+            : 'Está en plazo si la fecha de cumplimiento no supera la límite.'}{' '}
+          Las iniciativas se van acordando mes a mes durante el trimestre.
         </p>
         <div className="form">
           <label>
@@ -647,10 +653,12 @@ function Direccion({ localId, periodoId, datos, onCambio }: Props) {
             Fecha límite
             <input type="date" value={c.fecha_limite} onChange={e => setC({ ...c, fecha_limite: e.target.value })} />
           </label>
-          <label>
-            Cumplido el
-            <input type="date" value={c.fecha_cumplido} onChange={e => setC({ ...c, fecha_cumplido: e.target.value })} />
-          </label>
+          {!porEstado && (
+            <label>
+              Cumplido el
+              <input type="date" value={c.fecha_cumplido} onChange={e => setC({ ...c, fecha_cumplido: e.target.value })} />
+            </label>
+          )}
           <div style={{ display: 'flex', gap: 8 }}>
             <button
               className="btn"
@@ -680,7 +688,7 @@ function Direccion({ localId, periodoId, datos, onCambio }: Props) {
                 <th>Tipo</th>
                 <th>Descripción</th>
                 <th>Límite</th>
-                <th>Cumplido</th>
+                <th>{porEstado ? 'Resultado' : 'Cumplido'}</th>
                 <th></th>
               </tr>
             </thead>
@@ -691,13 +699,36 @@ function Direccion({ localId, periodoId, datos, onCambio }: Props) {
                   <td>{x.descripcion}</td>
                   <td>{x.fecha_limite}</td>
                   <td>
-                    {x.fecha_cumplido ? (
+                    {porEstado ? (
+                      x.estado ? (
+                        <span className={x.estado === 'CUMPLIDO' ? 'estado verde' : 'estado rojo'}>
+                          {x.estado === 'CUMPLIDO' ? 'Cumplido' : 'No cumplido'}
+                        </span>
+                      ) : (
+                        <span className="muted">sin evaluar</span>
+                      )
+                    ) : x.fecha_cumplido ? (
                       <span className={x.fecha_cumplido <= x.fecha_limite ? 'estado verde' : 'estado rojo'}>{x.fecha_cumplido}</span>
                     ) : (
                       <span className="muted">pendiente</span>
                     )}
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
+                    {porEstado &&
+                      (x.estado ? (
+                        <button className="btn sec peq" onClick={() => evaluar(x.id, null)}>
+                          Deshacer
+                        </button>
+                      ) : (
+                        <>
+                          <button className="btn peq" onClick={() => evaluar(x.id, 'CUMPLIDO')}>
+                            Cumplido
+                          </button>{' '}
+                          <button className="btn sec peq" onClick={() => evaluar(x.id, 'NO_CUMPLIDO')}>
+                            No cumplido
+                          </button>
+                        </>
+                      ))}{' '}
                     <button
                       className="btn sec peq"
                       onClick={() =>
