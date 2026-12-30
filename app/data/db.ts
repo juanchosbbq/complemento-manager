@@ -146,10 +146,23 @@ CREATE TABLE IF NOT EXISTS neutralizaciones (
   id INTEGER PRIMARY KEY AUTOINCREMENT, local_id TEXT NOT NULL, periodo_id TEXT NOT NULL,
   kpi TEXT NOT NULL, motivo TEXT NOT NULL, evidencia TEXT, aprobado_por TEXT NOT NULL, ts TEXT NOT NULL
 );
+-- Ajuste de Dirección al logro trimestral de un bloque, con motivo. Lo ve el Manager.
+CREATE TABLE IF NOT EXISTS ajustes_bloque (
+  local_id TEXT NOT NULL, periodo_id TEXT NOT NULL, bloque TEXT NOT NULL, logro REAL NOT NULL,
+  motivo TEXT NOT NULL, autor TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (local_id, periodo_id, bloque)
+);
 CREATE TABLE IF NOT EXISTS liquidaciones (
   local_id TEXT NOT NULL, periodo_id TEXT NOT NULL, fecha_extraccion TEXT NOT NULL,
   resultado TEXT NOT NULL, cerrada_por TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (local_id, periodo_id)
 );
+-- Pagos de un trimestre cerrados: foto completa e inmutable. A partir de aquí ese trimestre solo se lee, y se lee de la foto.
+CREATE TABLE IF NOT EXISTS pagos_cerrados (
+  periodo_id TEXT PRIMARY KEY, foto TEXT NOT NULL, cerrado_por TEXT NOT NULL, ts TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS pagos_cerrados_sin_cambios BEFORE UPDATE ON pagos_cerrados
+BEGIN SELECT RAISE(ABORT, 'Los pagos cerrados no se pueden modificar'); END;
+CREATE TRIGGER IF NOT EXISTS pagos_cerrados_sin_borrado BEFORE DELETE ON pagos_cerrados
+BEGIN SELECT RAISE(ABORT, 'Los pagos cerrados no se pueden borrar'); END;
 -- Registro de las copias de seguridad enviadas a Google Drive (bien o mal).
 CREATE TABLE IF NOT EXISTS copias_drive (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, motivo TEXT NOT NULL, nombre TEXT, ok INTEGER NOT NULL, detalle TEXT, autor TEXT
@@ -189,6 +202,7 @@ export function abrir(ruta = process.env.INCENTIVOS_DB ?? new URL('./incentivos.
   // Migraciones para bases creadas con esquemas anteriores (SQLite no tiene ADD COLUMN IF NOT EXISTS).
   for (const sql of [
     'ALTER TABLE niveles ADD COLUMN llave REAL',
+    'ALTER TABLE compromisos ADD COLUMN estado TEXT', // CUMPLIDO · NO_CUMPLIDO · null = sin evaluar (desde Q1 2027)
     'ALTER TABLE hallazgos ADD COLUMN cerrado_fecha TEXT',
     'ALTER TABLE cualitativa ADD COLUMN nota REAL',
     'ALTER TABLE cualitativa ADD COLUMN justificacion TEXT',

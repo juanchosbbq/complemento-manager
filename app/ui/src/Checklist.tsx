@@ -76,6 +76,8 @@ type Props = {
   /** Rol de quien usa la pantalla: el Manager tiene ventana de edición; Dirección no. */
   rol?: 'MANAGER' | 'DIRECCION';
   diasEdicion?: number;
+  /** Trimestre con los pagos cerrados: solo consulta, para todos. */
+  soloLectura?: boolean;
 };
 
 export function Checklist({
@@ -90,13 +92,21 @@ export function Checklist({
   periodoInicio,
   rol = 'DIRECCION',
   diasEdicion = 5,
+  soloLectura = false,
 }: Props) {
   const esDir = tipo === 'DIRECCION';
   const conPlazo = rol === 'MANAGER';
-  const editable = (sem: string) => !conPlazo || editableManager(sem, diasEdicion);
+  const editable = (sem: string) => !soloLectura && (!conPlazo || editableManager(sem, diasEdicion));
   const ruta = `${esDir ? 'checklist-dir' : 'checklist'}/${localId}/${periodoId}`;
   const [hoja, setHoja] = useState<'A' | 'B'>('A');
-  const [semana, setSemana] = useState(semanaActual());
+  const [semana, setSemana] = useState(
+    soloLectura
+      ? (existentes
+          .map(x => x.semana)
+          .sort()
+          .pop() ?? semanaDe(new Date((periodoInicio ?? hoyLocal()) + 'T00:00:00Z')))
+      : semanaActual(),
+  );
   const [lineas, setLineas] = useState<Record<string, { estado: string; aviso: boolean; obs: string }>>({});
   const [firmaM, setFirmaM] = useState(nombre);
   const [firmaJ, setFirmaJ] = useState('');
@@ -107,7 +117,7 @@ export function Checklist({
   const opcionesSemana = semanasDisponibles(
     periodoInicio,
     existentes.map(x => x.semana),
-  ).filter(o => editable(o.valor) || o.valor === semana);
+  ).filter(o => (soloLectura ? existentes.some(x => x.semana === o.valor) : editable(o.valor)) || o.valor === semana);
 
   useEffect(() => {
     const base: typeof lineas = {};
@@ -170,7 +180,7 @@ export function Checklist({
             ? 'Revisión de Dirección con las mismas líneas. Queda registrada aparte y no cuenta en los indicadores del Manager.'
             : 'Cada línea se marca contra el criterio escrito. Una línea no conforme con aviso registrado en 24 h es válida: avisar nunca te va a perjudicar. Lo que resta es lo que Dirección encuentra y no estaba reportado.'}
         </p>
-        {!esDir && (
+        {!esDir && !soloLectura && (
           <p className="small muted">
             {conPlazo
               ? `Cada semana se puede registrar o corregir hasta ${diasEdicion} días después de que termine (el viernes siguiente). Pasado ese plazo queda cerrada; si hay que cambiarla, lo hace Dirección.`
@@ -207,7 +217,9 @@ export function Checklist({
             </label>
           )}
         </div>
-        {bloqueada ? (
+        {soloLectura ? (
+          <div className="aviso">{existe ? 'Trimestre cerrado: solo consulta.' : 'Esta hoja no se entregó esa semana.'}</div>
+        ) : bloqueada ? (
           <div className="aviso">
             El plazo de esta semana terminó el {fechaLarga(limiteEdicion(semana, diasEdicion))}: solo se puede consultar. Si hay que
             corregir algo, pídeselo a Dirección.
@@ -222,7 +234,7 @@ export function Checklist({
         )}
         {lineasHoja.length === 0 && <div className="aviso">No hay líneas en el catálogo de la hoja {hoja}.</div>}
         <fieldset disabled={bloqueada} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-          {lineasHoja.map(l => {
+          {(soloLectura && !existe ? [] : lineasHoja).map(l => {
             const v = lineas[l.linea_id] ?? { estado: 'CONFORME', aviso: false, obs: '' };
             const set = (p: Partial<typeof v>) => setLineas({ ...lineas, [l.linea_id]: { ...v, ...p } });
             return (
@@ -255,12 +267,14 @@ export function Checklist({
             {noConformesSinAviso} línea(s) no conforme(s) sin aviso registrado: no serán válidas. Da el aviso y márcalo.
           </div>
         )}
-        <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button className="btn" onClick={guardar} disabled={lineasHoja.length === 0 || bloqueada}>
-            {existe ? 'Guardar cambios' : 'Guardar checklist'}
-          </button>
-          {msg && <span className={msg.tipo === 'ok' ? 'estado verde' : 'estado rojo'}>{msg.texto}</span>}
-        </div>
+        {!soloLectura && (
+          <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button className="btn" onClick={guardar} disabled={lineasHoja.length === 0 || bloqueada}>
+              {existe ? 'Guardar cambios' : 'Guardar checklist'}
+            </button>
+            {msg && <span className={msg.tipo === 'ok' ? 'estado verde' : 'estado rojo'}>{msg.texto}</span>}
+          </div>
+        )}
       </section>
 
       {historico.length > 0 && (

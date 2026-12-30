@@ -11,6 +11,8 @@ type Props = {
   catalogo: any[];
   nombre: string;
   onCambio: () => void;
+  /** Trimestre con los pagos cerrados: se ven los datos, no se tocan. */
+  soloLectura?: boolean;
 };
 
 function useEnvio(onCambio: () => void) {
@@ -58,13 +60,15 @@ export function Entrada(p: Props) {
           </button>
         ))}
       </div>
-      {tab === 'ventas' && <Meses {...p} />}
-      {tab === 'uber' && <Uber {...p} />}
-      {tab === 'visita' && <Visita {...p} />}
-      {tab === 'ficha' && <Ficha {...p} />}
-      {tab === 'direccion' && <Direccion {...p} />}
-      {tab === 'puertas' && <Puertas {...p} />}
-      {tab === 'config' && <Config {...p} />}
+      <fieldset disabled={p.soloLectura} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        {tab === 'ventas' && <Meses {...p} />}
+        {tab === 'uber' && <Uber {...p} />}
+        {tab === 'visita' && <Visita {...p} />}
+        {tab === 'ficha' && <Ficha {...p} />}
+        {tab === 'direccion' && <Direccion {...p} />}
+        {tab === 'puertas' && <Puertas {...p} />}
+        {tab === 'config' && <Config {...p} />}
+      </fieldset>
       {tab === 'historial' && <Historial {...p} />}
     </>
   );
@@ -611,10 +615,62 @@ function Ficha({ localId, periodoId, datos, onCambio }: Props) {
   );
 }
 
+function AjusteMantenimiento({ localId, periodoId, actual, onCambio }: any) {
+  const { enviar, Msg } = useEnvio(onCambio);
+  const [logro, setLogro] = useState<string>(actual?.logro ?? '');
+  const [motivo, setMotivo] = useState<string>(actual?.motivo ?? '');
+  const ok = Number(logro) >= 90 && Number(logro) <= 120;
+  return (
+    <section className="panel">
+      <h2>Ajuste de Mantenimiento</h2>
+      <p className="small muted">
+        Fija el logro del bloque en el trimestre, sin cambiar los indicadores ni las vistas por mes. Va del 90 al 120 %: no puede apagar la
+        llave. El Manager ve el ajuste y el motivo.
+      </p>
+      <div className="form">
+        <label>
+          Logro del bloque (%)
+          <input type="number" min={90} max={120} step={0.1} value={logro} onChange={e => setLogro(e.target.value)} />
+        </label>
+        <label className="ancho">
+          Motivo (obligatorio)
+          <textarea rows={2} value={motivo} onChange={e => setMotivo(e.target.value)} />
+        </label>
+        <div className="ancho">
+          <button
+            className="btn"
+            disabled={!ok || !motivo.trim()}
+            onClick={() => enviar(`ajuste/${localId}/${periodoId}`, { logro: Number(logro), motivo }, 'Ajuste guardado.')}
+          >
+            Guardar ajuste
+          </button>{' '}
+          {actual && (
+            <button
+              className="btn sec"
+              onClick={() =>
+                enviar(`ajuste/${localId}/${periodoId}`, { logro: null }, 'Ajuste quitado.').then(() => {
+                  setLogro('');
+                  setMotivo('');
+                })
+              }
+            >
+              Quitar ajuste
+            </button>
+          )}
+        </div>
+      </div>
+      <Msg />
+    </section>
+  );
+}
+
 function Direccion({ localId, periodoId, datos, onCambio }: Props) {
   const { enviar, Msg } = useEnvio(onCambio);
   const vacio = { tipo: 'REPORTE', descripcion: '', fecha_limite: '', fecha_cumplido: '' };
   const [c, setC] = useState<any>(vacio);
+  const porEstado = datos.compromisosPorEstado; // desde Q1 2027: cumplido / no cumplido
+  const evaluar = (id: number, estado: string | null) =>
+    enviar(`compromiso/${localId}/${periodoId}`, { id, estado }, estado ? 'Compromiso evaluado.' : 'Compromiso sin evaluar.');
   const q = datos.cualitativa ?? {};
   const [nota, setNota] = useState<string>(q.nota ?? '');
   const [just, setJust] = useState<string>(q.justificacion ?? '');
@@ -624,8 +680,11 @@ function Direccion({ localId, periodoId, datos, onCambio }: Props) {
       <section className="panel">
         <h2>Compromisos con dirección</h2>
         <p className="small muted">
-          Iniciativas corporativas (KPI 12a) y reportes (KPI 12b), cada uno con su fecha límite. Está en plazo si la fecha de cumplimiento
-          no supera la límite. Las iniciativas se van acordando mes a mes durante el trimestre.
+          Iniciativas corporativas (KPI 12a) y reportes (KPI 12b), cada uno con su fecha límite.{' '}
+          {porEstado
+            ? 'Al vencer, márcalo como cumplido o no cumplido. Cumplido quiere decir hecho dentro del plazo. Mientras no lo evalúes no cuenta, y no se puede liquidar con alguno sin evaluar.'
+            : 'Está en plazo si la fecha de cumplimiento no supera la límite.'}{' '}
+          Las iniciativas se van acordando mes a mes durante el trimestre.
         </p>
         <div className="form">
           <label>
@@ -643,10 +702,12 @@ function Direccion({ localId, periodoId, datos, onCambio }: Props) {
             Fecha límite
             <input type="date" value={c.fecha_limite} onChange={e => setC({ ...c, fecha_limite: e.target.value })} />
           </label>
-          <label>
-            Cumplido el
-            <input type="date" value={c.fecha_cumplido} onChange={e => setC({ ...c, fecha_cumplido: e.target.value })} />
-          </label>
+          {!porEstado && (
+            <label>
+              Cumplido el
+              <input type="date" value={c.fecha_cumplido} onChange={e => setC({ ...c, fecha_cumplido: e.target.value })} />
+            </label>
+          )}
           <div style={{ display: 'flex', gap: 8 }}>
             <button
               className="btn"
@@ -676,7 +737,7 @@ function Direccion({ localId, periodoId, datos, onCambio }: Props) {
                 <th>Tipo</th>
                 <th>Descripción</th>
                 <th>Límite</th>
-                <th>Cumplido</th>
+                <th>{porEstado ? 'Resultado' : 'Cumplido'}</th>
                 <th></th>
               </tr>
             </thead>
@@ -687,13 +748,36 @@ function Direccion({ localId, periodoId, datos, onCambio }: Props) {
                   <td>{x.descripcion}</td>
                   <td>{x.fecha_limite}</td>
                   <td>
-                    {x.fecha_cumplido ? (
+                    {porEstado ? (
+                      x.estado ? (
+                        <span className={x.estado === 'CUMPLIDO' ? 'estado verde' : 'estado rojo'}>
+                          {x.estado === 'CUMPLIDO' ? 'Cumplido' : 'No cumplido'}
+                        </span>
+                      ) : (
+                        <span className="muted">sin evaluar</span>
+                      )
+                    ) : x.fecha_cumplido ? (
                       <span className={x.fecha_cumplido <= x.fecha_limite ? 'estado verde' : 'estado rojo'}>{x.fecha_cumplido}</span>
                     ) : (
                       <span className="muted">pendiente</span>
                     )}
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
+                    {porEstado &&
+                      (x.estado ? (
+                        <button className="btn sec peq" onClick={() => evaluar(x.id, null)}>
+                          Deshacer
+                        </button>
+                      ) : (
+                        <>
+                          <button className="btn peq" onClick={() => evaluar(x.id, 'CUMPLIDO')}>
+                            Cumplido
+                          </button>{' '}
+                          <button className="btn sec peq" onClick={() => evaluar(x.id, 'NO_CUMPLIDO')}>
+                            No cumplido
+                          </button>
+                        </>
+                      ))}{' '}
                     <button
                       className="btn sec peq"
                       onClick={() =>
@@ -896,6 +980,7 @@ function Puertas({ localId, periodoId, datos, modelo, onCambio }: Props) {
           </div>
         </div>
       </section>
+      <AjusteMantenimiento localId={localId} periodoId={periodoId} actual={datos.ajusteMantenimiento} onCambio={onCambio} />
       <section className="panel">
         <h2>Neutralizaciones</h2>
         <p className="small muted">Solo por causa tasada. El KPI computa al 100%. Queda registrado quién la aprueba y con qué evidencia.</p>
@@ -1178,6 +1263,7 @@ const ENTIDADES: Record<string, string> = {
   hallazgo: 'Hallazgo',
   ficha: 'Cliente misterioso',
   compromiso: 'Compromiso',
+  ajuste: 'Ajuste de Mantenimiento',
   cualitativa: 'Valoración cualitativa',
   descuentos: 'Descuentos',
   'coste-personal': 'Coste de personal',

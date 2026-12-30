@@ -109,7 +109,7 @@ if (!sinDatos && !process.argv.includes('--forzar')) {
   );
   process.exit(0);
 }
-db.exec(`DELETE FROM liquidaciones; DELETE FROM neutralizaciones; DELETE FROM puertas; DELETE FROM coste_personal_mes; DELETE FROM descuentos_mes; DELETE FROM cualitativa;
+db.exec(`DELETE FROM liquidaciones; DELETE FROM neutralizaciones; DELETE FROM ajustes_bloque; DELETE FROM puertas; DELETE FROM coste_personal_mes; DELETE FROM descuentos_mes; DELETE FROM cualitativa;
   DELETE FROM compromisos; DELETE FROM fichas_misterioso; DELETE FROM hallazgos; DELETE FROM visitas; DELETE FROM checklist_lineas; DELETE FROM checklist_semanas;
   DELETE FROM uber_mes; DELETE FROM meses; DELETE FROM niveles; DELETE FROM config_periodo; DELETE FROM lineas_catalogo; DELETE FROM managers; DELETE FROM accesos; DELETE FROM sesiones; DELETE FROM usuarios; DROP TABLE IF EXISTS migraciones; DELETE FROM periodos; DELETE FROM locales;`);
 

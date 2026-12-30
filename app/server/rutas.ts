@@ -6,7 +6,7 @@
 import type { DB } from '../data/db';
 import * as repo from '../data/repo';
 import * as auth from '../data/auth';
-import { KPIS, MOTIVO_NEUTRALIZACION_TEXTO, PESOS_BLOQUE } from '../engine/modelo';
+import * as pagos from '../data/pagos';
 import { importarCsvUber } from './integraciones/ubereats';
 import { configDesdeEntorno } from './integraciones/drive';
 import { copiaADrive } from './copias';
@@ -31,6 +31,17 @@ function requiereDireccion(c: Ctx) {
 function requiereLocal(c: Ctx, localId: string) {
   if (!c.acceso) throw new HttpError(401, 'Sin acceso');
   if (c.acceso.rol === 'MANAGER' && c.acceso.local_id !== localId) throw new HttpError(403, 'Este local no es el tuyo');
+}
+/** Un Manager solo ve un trimestre cerrado si llevaba ese local cuando se cerró. */
+function puedeVerPeriodo(db: DB, c: Ctx, periodoId: string, localId: string) {
+  if (c.acceso!.rol === 'DIRECCION') return true;
+  const f = pagos.foto(db, periodoId);
+  return !f || !!pagos.fotoLocal(f, localId)?.managers.includes(c.acceso!.email);
+}
+/** Trimestre con los pagos cerrados: no admite ninguna escritura, tampoco de Dirección. */
+function requiereAbierto(db: DB, periodoId?: string) {
+  if (periodoId && pagos.pagosCerrados(db, periodoId))
+    throw new HttpError(423, 'Los pagos de este trimestre están cerrados: solo se puede consultar');
 }
 const autor = (c: Ctx) => c.acceso?.nombre ?? 'desconocido';
 const corte = (c: Ctx) => c.query.get('corte') ?? c.query.get('hasta') ?? undefined;
@@ -71,32 +82,52 @@ function rutasSesion(db: DB, c: Ctx, [r0, r1, r2]: string[]) {
   return undefined;
 }
 
+/** Foto del local en un trimestre cerrado, comprobando que quien pregunta puede verla. Null si el trimestre sigue abierto. */
+function cerradoVisible(db: DB, c: Ctx, localId: string, periodoId: string) {
+  const foto = pagos.foto(db, periodoId);
+  if (!foto) return null;
+  if (!puedeVerPeriodo(db, c, periodoId, localId)) throw new HttpError(403, 'Este trimestre es anterior a tu llegada al local');
+  const local = pagos.fotoLocal(foto, localId);
+  if (!local) throw new HttpError(404, 'Este local no participó en ese trimestre');
+  return { foto, local };
+}
+
 // ---------- Lecturas ----------
 function rutasLectura(db: DB, c: Ctx, [r0, r1, r2]: string[]) {
   const a = c.acceso!;
   const manager = (localId: string) => repo.managerDeLocal(db, localId)?.nombre ?? null;
-  if (r0 === 'modelo')
-    return {
-      kpis: KPIS,
-      pesosBloque: PESOS_BLOQUE,
-      motivos: MOTIVO_NEUTRALIZACION_TEXTO,
-      diasEdicionChecklist: repo.DIAS_EDICION_CHECKLIST,
-    };
+  if (r0 === 'modelo') return pagos.modeloActual();
   if (r0 === 'locales') {
     const ls: Row[] = repo.locales(db).map(l => ({ ...l, manager: manager(l.id) }));
     return a.rol === 'MANAGER' ? ls.filter(l => l.id === a.local_id) : ls;
   }
-  if (r0 === 'periodos') return repo.periodos(db);
+  if (r0 === 'periodos')
+    return repo
+      .periodos(db)
+      .filter(p => a.rol === 'DIRECCION' || puedeVerPeriodo(db, c, (p as Row).id, a.local_id!))
+      .map(p => ({ ...p, pagos_cerrados: pagos.pagosCerrados(db, (p as Row).id) }));
+  if (r0 === 'evolucion' && r1) {
+    requiereLocal(c, r1);
+    return pagos.evolucion(db, r1, p => puedeVerPeriodo(db, c, p, r1));
+  }
+  if (r0 === 'pagos' && r1 && c.metodo === 'GET') {
+    requiereDireccion(c);
+    return pagos.estadoPagos(db, r1);
+  }
   if (r0 === 'catalogo') return repo.catalogoLineas(db);
   if (r0 === 'estado' && r1) {
     requiereDireccion(c);
-    return repo.estadoCarga(db, r1);
+    return pagos.foto(db, r1)?.estado ?? repo.estadoCarga(db, r1);
   }
   if (r0 === 'resumen' && r1) {
     requiereDireccion(c);
-    return repo.locales(db).map(l => {
+    const f = pagos.foto(db, r1);
+    const filas: { l: Row; calculo: () => repo.Calculo; manager: string | null }[] = f
+      ? f.locales.map(x => ({ l: x.local, calculo: () => pagos.calculoGuardado(x, corte(c)), manager: x.manager }))
+      : repo.locales(db).map(l => ({ l, calculo: () => repo.calcular(db, l.id, r1, corte(c)), manager: manager(l.id) }));
+    return filas.map(({ l, calculo, manager }) => {
       try {
-        const x = repo.calcular(db, l.id, r1, corte(c));
+        const x = calculo();
         const r = x.resultado;
         return {
           local: l,
@@ -107,25 +138,30 @@ function rutasLectura(db: DB, c: Ctx, [r0, r1, r2]: string[]) {
           pago: r.pago,
           puertas: r.puertas.superadas,
           avisos: x.avisos,
-          manager: manager(l.id),
+          manager,
         };
       } catch (e: any) {
-        return { local: l, ok: false, error: e.message, manager: manager(l.id) };
+        return { local: l, ok: false, error: e.message, manager };
       }
     });
   }
   if (r0 === 'calculo' && r1 && r2) {
     requiereLocal(c, r1);
-    return repo.calcular(db, r1, r2, corte(c));
+    const f = cerradoVisible(db, c, r1, r2);
+    return f ? pagos.calculoGuardado(f.local, corte(c)) : repo.calcular(db, r1, r2, corte(c));
   }
   if (r0 === 'datos' && r1 && r2) {
     requiereLocal(c, r1);
-    const d: Row = repo.datosBrutos(db, r1, r2);
+    const f = cerradoVisible(db, c, r1, r2);
+    const d: Row = f
+      ? { ...f.local.datos, foto: { modelo: f.foto.modelo, catalogo: f.foto.catalogo, manager: f.local.manager } }
+      : repo.datosBrutos(db, r1, r2);
     if (a.rol === 'MANAGER') {
       delete d.cualitativa;
       delete d.checklistsDireccion;
       delete d.historial;
     }
+    if (f) return d;
     return { ...d, configuracion: { ...repo.configCruda(db, r1, r2), localNombre: repo.local(db, r1)?.nombre ?? r1 } };
   }
   return undefined;
@@ -137,6 +173,7 @@ function rutasChecklist(db: DB, c: Ctx, [r0, r1, r2]: string[]) {
   const tipo: repo.TipoChecklist = r0 === 'checklist-dir' ? 'DIRECCION' : 'MANAGER';
   if (tipo === 'DIRECCION') requiereDireccion(c);
   else requiereLocal(c, r1);
+  requiereAbierto(db, r2);
   const b = c.body ?? {};
   repo.validarChecklist(db, r2, b.semana, b.hoja, c.metodo === 'POST' ? (b.lineas ?? []) : undefined);
   // El Manager solo puede registrar, corregir o borrar una semana hasta 5 días después de que termine. Dirección, siempre.
@@ -163,6 +200,15 @@ function rutasDireccion(db: DB, c: Ctx, [r0, r1, r2, r3]: string[]) {
   const borrar = c.metodo === 'DELETE';
   const id = Number(r3 ?? b.id);
   const quien = autor(c);
+  if (r0 === 'pagos' && r2 === 'cerrar' && !borrar) {
+    const p = repo.periodo(db, r1) as Row | undefined;
+    if (!p) throw new HttpError(404, 'Periodo desconocido');
+    if (b.confirmar !== `CERRAR ${p.nombre}`) throw new HttpError(400, `Para confirmar, escribe: CERRAR ${p.nombre}`);
+    const r = pagos.cerrarPagos(db, r1, quien);
+    copiaTrasCierre(db, `pagos-${r1}`, quien);
+    return r;
+  }
+  requiereAbierto(db, r2);
   switch (r0) {
     case 'config':
       repo.guardarConfig(db, r1, r2, b.config ?? {}, quien);
@@ -209,7 +255,8 @@ function rutasDireccion(db: DB, c: Ctx, [r0, r1, r2, r3]: string[]) {
         repo.borrarCompromiso(db, r1, r2, id, quien);
         return { ok: true };
       }
-      repo.guardarCompromiso(db, r1, r2, b, quien);
+      if (b.id && 'estado' in b) repo.evaluarCompromiso(db, r1, r2, Number(b.id), b.estado, quien);
+      else repo.guardarCompromiso(db, r1, r2, b, quien);
       return { ok: true };
     case 'cualitativa':
       repo.guardarCualitativa(db, r1, r2, b, quien);
@@ -226,6 +273,9 @@ function rutasDireccion(db: DB, c: Ctx, [r0, r1, r2, r3]: string[]) {
         return { ok: true };
       }
       repo.guardarNeutralizacion(db, r1, r2, b, quien);
+      return { ok: true };
+    case 'ajuste':
+      repo.guardarAjusteMantenimiento(db, r1, r2, b, quien);
       return { ok: true };
     case 'liquidar': {
       const r = repo.cerrarLiquidacion(db, r1, r2, b.fecha_extraccion ?? new Date().toISOString().slice(0, 10), quien, !!b.forzar);

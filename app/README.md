@@ -83,3 +83,11 @@ ui/          React + Vite. App.tsx (login, resumen, local, cierre), Detalle.tsx 
 ## Datos ilustrativos
 
 `npm run seed` carga niveles y datos de octubre en Local 1 con autor `ILUSTRATIVO`. La interfaz muestra un aviso mientras existan. No son cifras de la empresa. `npm run seed -- --forzar` borra todo y resiembra.
+
+## Cierre de pagos e histórico
+
+- Mientras los pagos de un trimestre no se cierran, se puede corregir cualquier dato y repetir la liquidación de cada local.
+- En la portada de Dirección, «Pagos Qx cerrados» pide que el trimestre haya terminado, que todos los locales estén liquidados y que sus datos no hayan cambiado desde entonces.
+- Al cerrar se guarda una foto en `pagos_cerrados` (cálculos, datos, reglas y líneas del checklist). Ese trimestre se lee siempre de la foto y la API rechaza cualquier escritura (423). No se puede reabrir.
+- Un trimestre cerrado lo ven Dirección y los Managers que tenían acceso al local al cerrarlo.
+- Las reglas de cálculo siguen siendo únicas para todos los trimestres abiertos: antes de cambiarlas para uno nuevo, hay que cerrar el anterior o separarlas por trimestre.
