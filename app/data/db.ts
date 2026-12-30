@@ -146,6 +146,11 @@ CREATE TABLE IF NOT EXISTS neutralizaciones (
   id INTEGER PRIMARY KEY AUTOINCREMENT, local_id TEXT NOT NULL, periodo_id TEXT NOT NULL,
   kpi TEXT NOT NULL, motivo TEXT NOT NULL, evidencia TEXT, aprobado_por TEXT NOT NULL, ts TEXT NOT NULL
 );
+-- Ajuste de Dirección al logro trimestral de un bloque, con motivo. Lo ve el Manager.
+CREATE TABLE IF NOT EXISTS ajustes_bloque (
+  local_id TEXT NOT NULL, periodo_id TEXT NOT NULL, bloque TEXT NOT NULL, logro REAL NOT NULL,
+  motivo TEXT NOT NULL, autor TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (local_id, periodo_id, bloque)
+);
 CREATE TABLE IF NOT EXISTS liquidaciones (
   local_id TEXT NOT NULL, periodo_id TEXT NOT NULL, fecha_extraccion TEXT NOT NULL,
   resultado TEXT NOT NULL, cerrada_por TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (local_id, periodo_id)

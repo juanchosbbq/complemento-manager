@@ -65,6 +65,8 @@ export interface EntradaLiquidacion {
   bajaVoluntaria: boolean;
   /** true en el seguimiento a fecha: los indicadores aún sin dato quedan pendientes en vez de contar 0 */
   parcial?: boolean;
+  /** Ajuste de Dirección, con motivo escrito: el bloque pasa a ese logro. Los indicadores no se tocan. */
+  ajustes?: Partial<Record<Bloque, { logro: number; motivo: string }>>;
 }
 
 export interface ResultadoKpi {
@@ -229,6 +231,7 @@ export function liquidar(e: EntradaLiquidacion): ResultadoLiquidacion {
     };
   });
 
+  let ajustePuntos = 0;
   const bloques: ResultadoBloque[] = BLOQUES.map(b => {
     const ks = kpis.filter(k => k.bloque === b);
     const peso = pesosBloque[b];
@@ -236,11 +239,16 @@ export function liquidar(e: EntradaLiquidacion): ResultadoLiquidacion {
     const medidos = e.parcial ? ks.filter(k => !k.pendiente) : ks;
     const pendientes = ks.filter(k => k.pendiente && k.pesoEfectivo > 0).length;
     const pesoMedido = medidos.reduce((s, k) => s + k.pesoEfectivo, 0);
-    const puntos = ks.reduce((s, k) => s + (k.logro * k.pesoEfectivo) / 100, 0);
+    const puntosCalculados = ks.reduce((s, k) => s + (k.logro * k.pesoEfectivo) / 100, 0);
     const puntosMedidos = medidos.reduce((s, k) => s + (k.logro * k.pesoEfectivo) / 100, 0);
-    const logro = pesoMedido > 0 ? (puntosMedidos / pesoMedido) * 100 : 0;
+    const logroCalculado = pesoMedido > 0 ? (puntosMedidos / pesoMedido) * 100 : 0;
+    const ajuste = pesoMedido > 0 ? e.ajustes?.[b] : undefined;
+    const logro = ajuste ? ajuste.logro : logroCalculado;
+    const puntos = ajuste ? (ajuste.logro * pesoMedido) / 100 : puntosCalculados;
+    ajustePuntos += puntos - puntosCalculados;
     const esLlave = BLOQUES_LLAVE.includes(b);
     const notas: string[] = [];
+    if (ajuste) notas.push(`Ajustado por Dirección al ${r1(logro)}% (el cálculo daba ${r1(logroCalculado)}%): ${ajuste.motivo}`);
     if (e.parcial && pendientes > 0)
       notas.push(
         `${pendientes} indicador${pendientes > 1 ? 'es' : ''} todavía sin dato: la nota de este bloque está calculada sobre lo que ya se puede medir`,
@@ -271,7 +279,8 @@ export function liquidar(e: EntradaLiquidacion): ResultadoLiquidacion {
   const pendientes = kpis.filter(k => k.pendiente && k.pesoEfectivo > 0).length;
   // Con pendientes, la nota se lee sobre el peso que ya tiene dato (si no, bajaría sola según pasa el trimestre).
   const pesoMedidoTotal = bloques.reduce((s, b) => s + b.pesoMedido, 0);
-  const puntosMedidos = kpis.filter(k => !e.parcial || !k.pendiente).reduce((s, k) => s + (k.logro * k.pesoEfectivo) / 100, 0);
+  const puntosMedidos =
+    kpis.filter(k => !e.parcial || !k.pendiente).reduce((s, k) => s + (k.logro * k.pesoEfectivo) / 100, 0) + ajustePuntos;
   const logroPonderado =
     e.parcial && pesoMedidoTotal > 0 ? (puntosMedidos / pesoMedidoTotal) * 100 : bloques.reduce((s, b) => s + b.puntos, 0);
   const llavesCumplidas = bloques.filter(b => b.esLlave && b.llaveCumplida).length;

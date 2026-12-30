@@ -785,6 +785,37 @@ export function borrarNeutralizacion(db: DB, localId: string, periodoId: string,
   return run(db, 'DELETE FROM neutralizaciones WHERE id = ? AND local_id = ? AND periodo_id = ?', id, localId, periodoId);
 }
 
+const leerAjuste = (db: DB, localId: string, periodoId: string) =>
+  get(db, "SELECT * FROM ajustes_bloque WHERE local_id=? AND periodo_id=? AND bloque='MANTENIMIENTO'", localId, periodoId) ?? null;
+
+/**
+ * Ajuste de Dirección al logro trimestral de Mantenimiento. `logro` null lo quita.
+ * No baja del 90%: ningún juicio de Dirección puede apagar una llave.
+ */
+export function guardarAjusteMantenimiento(db: DB, localId: string, periodoId: string, b: Row, autor: string) {
+  const antes = leerAjuste(db, localId, periodoId);
+  if (b.logro === null || b.logro === undefined || b.logro === '') {
+    run(db, "DELETE FROM ajustes_bloque WHERE local_id=? AND periodo_id=? AND bloque='MANTENIMIENTO'", localId, periodoId);
+  } else {
+    const logro = Number(b.logro);
+    const motivo = String(b.motivo ?? '').trim();
+    if (!(logro >= 90 && logro <= 120)) throw new Error('El ajuste va del 90% al 120%: Dirección no puede apagar una llave');
+    if (!motivo) throw new Error('El ajuste necesita un motivo escrito');
+    run(
+      db,
+      `INSERT INTO ajustes_bloque (local_id, periodo_id, bloque, logro, motivo, autor, ts) VALUES (?,?,'MANTENIMIENTO',?,?,?,?)
+      ON CONFLICT(local_id, periodo_id, bloque) DO UPDATE SET logro=excluded.logro, motivo=excluded.motivo, autor=excluded.autor, ts=excluded.ts`,
+      localId,
+      periodoId,
+      Math.round(logro * 10) / 10,
+      motivo,
+      autor,
+      ahora(),
+    );
+  }
+  historiar(db, localId, periodoId, 'ajuste', 'MANTENIMIENTO', antes, leerAjuste(db, localId, periodoId), autor);
+}
+
 // ---------- Lectura para cálculo ----------
 /** Construye DatosPeriodo de un local. `hastaMes` limita al acumulado a fecha (scorecard mensual). */
 /** Cortes de vista: un mes aislado, dos primeros meses acumulados, o el trimestre. */
@@ -948,6 +979,9 @@ export function calcular(db: DB, localId: string, periodoId: string, corte?: str
   // Parcial = seguimiento: todo corte que no sea el trimestre entero, y el trimestre mientras no haya terminado.
   const parcial = definitivo ? false : !!(desde || hastaMes) ? true : new Date().toISOString().slice(0, 10) <= p.fin;
   const { entrada, agregados } = construirEntrada(datos, { ...cfg, parcial });
+  // El ajuste es del trimestre: las vistas por mes siguen enseñando el cálculo.
+  const ajuste = desde || hastaMes ? null : leerAjuste(db, localId, periodoId);
+  if (ajuste) entrada.ajustes = { MANTENIMIENTO: { logro: ajuste.logro, motivo: ajuste.motivo } };
   const resultado = liquidar(entrada);
   const avisos: string[] = [];
   const sinNiveles = KPIS.filter(k => !cfg.niveles[k.id] && k.id !== 'K9_DISPONIBILIDAD').map(k => k.id);
@@ -1079,6 +1113,7 @@ export function vaciarDatos(db: DB, localId: string, periodoId: string, autor = 
     'descuentos_mes',
     'coste_personal_mes',
     'neutralizaciones',
+    'ajustes_bloque',
     'liquidaciones',
   ])
     run(db, `DELETE FROM ${t} WHERE local_id = ? AND periodo_id = ?`, localId, periodoId);
@@ -1146,6 +1181,7 @@ export function datosBrutos(db: DB, localId: string, periodoId: string) {
     hallazgosAbiertos: hallazgosAbiertos(db, localId, periodoId),
     fichas: all(db, 'SELECT * FROM fichas_misterioso WHERE local_id=? AND periodo_id=? ORDER BY fecha', localId, periodoId),
     compromisos: all(db, 'SELECT * FROM compromisos WHERE local_id=? AND periodo_id=? ORDER BY fecha_limite', localId, periodoId),
+    ajusteMantenimiento: leerAjuste(db, localId, periodoId),
     compromisosPorEstado: compromisosPorEstado(periodo(db, periodoId)),
     cualitativa: get(db, 'SELECT * FROM cualitativa WHERE local_id=? AND periodo_id=?', localId, periodoId) ?? null,
     descuentos: all(db, 'SELECT * FROM descuentos_mes WHERE local_id=? AND periodo_id=? ORDER BY mes', localId, periodoId),

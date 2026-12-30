@@ -274,6 +274,9 @@ function rutasDireccion(db: DB, c: Ctx, [r0, r1, r2, r3]: string[]) {
       }
       repo.guardarNeutralizacion(db, r1, r2, b, quien);
       return { ok: true };
+    case 'ajuste':
+      repo.guardarAjusteMantenimiento(db, r1, r2, b, quien);
+      return { ok: true };
     case 'liquidar': {
       const r = repo.cerrarLiquidacion(db, r1, r2, b.fecha_extraccion ?? new Date().toISOString().slice(0, 10), quien, !!b.forzar);
       copiaTrasCierre(db, `${r1}-${r2}`, quien);

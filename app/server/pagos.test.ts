@@ -60,6 +60,7 @@ describe('Pagos de un trimestre cerrados', () => {
       'config',
       'compromiso',
       'cualitativa',
+      'ajuste',
       'neutralizacion',
       'liquidar',
       'vaciar',

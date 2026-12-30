@@ -615,6 +615,55 @@ function Ficha({ localId, periodoId, datos, onCambio }: Props) {
   );
 }
 
+function AjusteMantenimiento({ localId, periodoId, actual, onCambio }: any) {
+  const { enviar, Msg } = useEnvio(onCambio);
+  const [logro, setLogro] = useState<string>(actual?.logro ?? '');
+  const [motivo, setMotivo] = useState<string>(actual?.motivo ?? '');
+  const ok = Number(logro) >= 90 && Number(logro) <= 120;
+  return (
+    <section className="panel">
+      <h2>Ajuste de Mantenimiento</h2>
+      <p className="small muted">
+        Fija el logro del bloque en el trimestre, sin cambiar los indicadores ni las vistas por mes. Va del 90 al 120 %: no puede apagar la
+        llave. El Manager ve el ajuste y el motivo.
+      </p>
+      <div className="form">
+        <label>
+          Logro del bloque (%)
+          <input type="number" min={90} max={120} step={0.1} value={logro} onChange={e => setLogro(e.target.value)} />
+        </label>
+        <label className="ancho">
+          Motivo (obligatorio)
+          <textarea rows={2} value={motivo} onChange={e => setMotivo(e.target.value)} />
+        </label>
+        <div className="ancho">
+          <button
+            className="btn"
+            disabled={!ok || !motivo.trim()}
+            onClick={() => enviar(`ajuste/${localId}/${periodoId}`, { logro: Number(logro), motivo }, 'Ajuste guardado.')}
+          >
+            Guardar ajuste
+          </button>{' '}
+          {actual && (
+            <button
+              className="btn sec"
+              onClick={() =>
+                enviar(`ajuste/${localId}/${periodoId}`, { logro: null }, 'Ajuste quitado.').then(() => {
+                  setLogro('');
+                  setMotivo('');
+                })
+              }
+            >
+              Quitar ajuste
+            </button>
+          )}
+        </div>
+      </div>
+      <Msg />
+    </section>
+  );
+}
+
 function Direccion({ localId, periodoId, datos, onCambio }: Props) {
   const { enviar, Msg } = useEnvio(onCambio);
   const vacio = { tipo: 'REPORTE', descripcion: '', fecha_limite: '', fecha_cumplido: '' };
@@ -931,6 +980,7 @@ function Puertas({ localId, periodoId, datos, modelo, onCambio }: Props) {
           </div>
         </div>
       </section>
+      <AjusteMantenimiento localId={localId} periodoId={periodoId} actual={datos.ajusteMantenimiento} onCambio={onCambio} />
       <section className="panel">
         <h2>Neutralizaciones</h2>
         <p className="small muted">Solo por causa tasada. El KPI computa al 100%. Queda registrado quién la aprueba y con qué evidencia.</p>
@@ -1213,6 +1263,7 @@ const ENTIDADES: Record<string, string> = {
   hallazgo: 'Hallazgo',
   ficha: 'Cliente misterioso',
   compromiso: 'Compromiso',
+  ajuste: 'Ajuste de Mantenimiento',
   cualitativa: 'Valoración cualitativa',
   descuentos: 'Descuentos',
   'coste-personal': 'Coste de personal',
