@@ -355,6 +355,7 @@ function Shell({ yo: yoInicial, salir }: { yo: Yo; salir: () => void }) {
   const [hasta, setHasta] = useState<string>('');
   const [modelo, setModelo] = useState<any>(null);
   const [catalogo, setCatalogo] = useState<any[]>([]);
+  const recargarPeriodos = () => api('periodos').then(setPeriodos);
   useEffect(() => {
     Promise.all([api('periodos'), api('locales'), api('modelo'), api('catalogo')]).then(([p, l, m, c]) => {
       setPeriodos(p);
@@ -382,6 +383,7 @@ function Shell({ yo: yoInicial, salir }: { yo: Yo; salir: () => void }) {
             {periodos.map(p => (
               <option key={p.id} value={p.id}>
                 {p.nombre}
+                {p.pagos_cerrados ? ' · cerrado' : ''}
               </option>
             ))}
           </select>
@@ -434,8 +436,14 @@ function Shell({ yo: yoInicial, salir }: { yo: Yo; salir: () => void }) {
         {vistaGlobal === 'usuarios' && yo.rol === 'DIRECCION' && <Usuarios locales={locales} yo={yo} />}
         {vistaGlobal === '' && periodo && yo.rol === 'DIRECCION' && !localId && (
           <>
-            <Resumen periodoId={periodoId} hasta={hasta} onLocal={setLocalId} />
-            <EstadoCarga periodoId={periodoId} onLocal={setLocalId} />
+            <Resumen
+              periodoId={periodoId}
+              hasta={hasta}
+              cerrado={!!periodo.pagos_cerrados && (hasta || 'T') === 'T'}
+              onLocal={setLocalId}
+            />
+            {!periodo.pagos_cerrados && <EstadoCarga periodoId={periodoId} onLocal={setLocalId} />}
+            <Pagos key={periodoId} periodo={periodo} onCerrado={recargarPeriodos} />
           </>
         )}
         {vistaGlobal === '' && periodo && localId && (
@@ -452,6 +460,164 @@ function Shell({ yo: yoInicial, salir }: { yo: Yo; salir: () => void }) {
         )}
       </main>
     </>
+  );
+}
+
+/** Botón de no retorno: mientras no se pulsa, todo se puede corregir; después, el trimestre queda guardado tal cual. */
+function Pagos({ periodo, onCerrado }: { periodo: any; onCerrado: () => void }) {
+  const [e, setE] = useState<any>(null);
+  const [texto, setTexto] = useState('');
+  const [msg, setMsg] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const cargar = useCallback(() => {
+    api(`pagos/${periodo.id}`)
+      .then(setE)
+      .catch(x => setMsg(x.message));
+  }, [periodo.id]);
+  useEffect(cargar, [cargar]);
+  if (!e) return msg ? <div className="error">{msg}</div> : null;
+  const total = e.locales.reduce((s: number, l: any) => s + (l.pago ?? 0), 0);
+  const frase = `CERRAR ${periodo.nombre}`;
+  return (
+    <section className="panel">
+      <h2>Pagos {periodo.nombre}</h2>
+      {e.cerrado ? (
+        <div className="ok">
+          Pagos cerrados el {e.cerrado.ts.slice(0, 10)} por {e.cerrado.cerrado_por}. Este trimestre solo se puede consultar.
+        </div>
+      ) : (
+        <p className="small muted">
+          Hasta que se cierren los pagos se puede corregir cualquier dato y repetir la liquidación de cada local. Ciérralos cuando ya se
+          haya pagado y no queden reclamaciones: a partir de ahí el trimestre queda guardado tal cual y nadie, tampoco Dirección, puede
+          cambiarlo.
+        </p>
+      )}
+      <table>
+        <thead>
+          <tr>
+            <th>Local</th>
+            <th className="n">Liquidado</th>
+            {!e.cerrado && <th>Estado</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {e.locales.map((l: any) => (
+            <tr key={l.id}>
+              <td>{l.nombre}</td>
+              <td className="n">{l.pago === null ? '—' : eur(l.pago)}</td>
+              {!e.cerrado && (
+                <td>{l.problema ? <span className="estado ambar">{l.problema}</span> : <span className="estado verde">listo</span>}</td>
+              )}
+            </tr>
+          ))}
+          <tr>
+            <td>
+              <strong>Total</strong>
+            </td>
+            <td className="n">
+              <strong>{eur(total)}</strong>
+            </td>
+            {!e.cerrado && <td></td>}
+          </tr>
+        </tbody>
+      </table>
+      {!e.cerrado && !e.terminado && <p className="small muted">El trimestre termina el {e.fin}. El cierre de pagos se activa después.</p>}
+      {!e.cerrado && e.terminado && !e.listo && (
+        <p className="small muted">Para poder cerrar, liquida cada local en su pestaña «Cierre del trimestre».</p>
+      )}
+      {e.listo && (
+        <div className="form" style={{ marginTop: 14 }}>
+          <label>
+            Para confirmar, escribe «{frase}»
+            <input value={texto} onChange={x => setTexto(x.target.value)} />
+          </label>
+          <div>
+            <button
+              className="btn"
+              disabled={texto.trim() !== frase || enviando}
+              onClick={async () => {
+                setEnviando(true);
+                setMsg('');
+                try {
+                  await post(`pagos/${periodo.id}/cerrar`, { confirmar: texto.trim() });
+                  cargar();
+                  onCerrado();
+                } catch (x: any) {
+                  setMsg(x.message);
+                } finally {
+                  setEnviando(false);
+                }
+              }}
+            >
+              Pagos {periodo.nombre} cerrados
+            </button>
+          </div>
+        </div>
+      )}
+      {msg && <div className="error">{msg}</div>}
+    </section>
+  );
+}
+
+/** Resultado del local trimestre a trimestre. */
+function Evolucion({ localId }: { localId: string }) {
+  const [filas, setFilas] = useState<any[] | null>(null);
+  useEffect(() => {
+    api(`evolucion/${localId}`)
+      .then(setFilas)
+      .catch(() => setFilas([]));
+  }, [localId]);
+  if (!filas) return <p className="muted">Cargando…</p>;
+  const B: [string, string][] = [
+    ['VENTAS', 'Ventas'],
+    ['ATENCION', 'Atención'],
+    ['OPERACIONES', 'Operaciones'],
+    ['MANTENIMIENTO', 'Mantenim.'],
+    ['DIRECCION', 'Dirección'],
+  ];
+  return (
+    <section className="panel">
+      <h2>Trimestre a trimestre</h2>
+      <p className="small muted">
+        Las reglas y los objetivos pueden cambiar de un trimestre a otro: una nota más baja no siempre significa un trimestre peor. Para ver
+        el detalle de uno anterior, elígelo arriba.
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Trimestre</th>
+            {B.map(([k, t]) => (
+              <th className="n" key={k}>
+                {t}
+              </th>
+            ))}
+            <th className="n">Llaves</th>
+            <th className="n">Nota</th>
+            <th className="n">Complemento</th>
+          </tr>
+        </thead>
+        <tbody>
+          {filas.map(f => (
+            <tr key={f.periodo_id}>
+              <td>
+                <strong>{f.nombre}</strong>
+                <div className="small muted">{f.cerrado ? 'pagos cerrados' : 'abierto, puede cambiar'}</div>
+              </td>
+              {B.map(([k]) => (
+                <td className="n" key={k}>
+                  {f.bloques[k] === undefined ? '—' : `${num(f.bloques[k])} %`}
+                </td>
+              ))}
+              <td className="n">{f.llaves} de 4</td>
+              <td className="n">{num(f.logro)} %</td>
+              <td className="n">
+                <strong>{eur(f.pago)}</strong>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 
@@ -532,7 +698,17 @@ export function cortes(periodo: any): [string, string][] {
 }
 const textoCorte = (periodo: any, c: string) => cortes(periodo).find(([v]) => v === c)?.[1] ?? 'Trimestre';
 
-function Resumen({ periodoId, hasta, onLocal }: { periodoId: string; hasta: string; onLocal: (id: string) => void }) {
+function Resumen({
+  periodoId,
+  hasta,
+  cerrado,
+  onLocal,
+}: {
+  periodoId: string;
+  hasta: string;
+  cerrado: boolean;
+  onLocal: (id: string) => void;
+}) {
   const [filas, setFilas] = useState<any[] | null>(null);
   useEffect(() => {
     setFilas(null);
@@ -622,7 +798,7 @@ function Resumen({ periodoId, hasta, onLocal }: { periodoId: string; hasta: stri
           <tfoot>
             <tr>
               <td colSpan={9} className="muted">
-                Total estimado
+                {cerrado ? 'Total pagado' : 'Total estimado'}
               </td>
               <td className="n">
                 <strong>{eur(total)}</strong>
@@ -698,8 +874,8 @@ function Local({
   localId,
   periodo,
   hasta,
-  modelo,
-  catalogo,
+  modelo: modeloVivo,
+  catalogo: catalogoVivo,
   locales,
   volver,
 }: {
@@ -715,8 +891,13 @@ function Local({
   const [calc, setCalc] = useState<any>(null);
   const [datos, setDatos] = useState<any>(null);
   const [err, setErr] = useState('');
-  const [vista, setVista] = useState<'seguimiento' | 'checklist' | 'checklist-dir' | 'datos' | 'cierre'>('seguimiento');
+  const [vista, setVista] = useState<'seguimiento' | 'checklist' | 'checklist-dir' | 'datos' | 'cierre' | 'evolucion'>('seguimiento');
   const local = locales.find(l => l.id === localId);
+  const cerrado = periodo.pagos_cerrados;
+  // En un trimestre cerrado mandan las reglas, las líneas y el Manager de entonces, no los de hoy.
+  const modelo = datos?.foto?.modelo ?? modeloVivo;
+  const catalogo = datos?.foto?.catalogo ?? catalogoVivo;
+  const manager = datos?.foto ? datos.foto.manager : local?.manager;
   const cargar = useCallback(() => {
     setErr('');
     api(`calculo/${localId}/${periodo.id}?corte=${encodeURIComponent(hasta || 'T')}`)
@@ -729,6 +910,11 @@ function Local({
       .then(setDatos)
       .catch(() => setDatos(null));
   }, [localId, periodo.id, hasta]);
+  useEffect(() => {
+    // Al cambiar de trimestre no puede quedar en pantalla nada del anterior.
+    setCalc(null);
+    setDatos(null);
+  }, [localId, periodo.id]);
   useEffect(cargar, [cargar]);
   const ilustrativo =
     (datos &&
@@ -744,7 +930,7 @@ function Local({
         )}
         <h1>
           {local?.nombre ?? localId}
-          {local?.manager ? <span className="muted"> · {local.manager}</span> : null}
+          {manager ? <span className="muted"> · {manager}</span> : null}
         </h1>
         <span className="muted">
           {periodo.nombre} · {textoCorte(periodo, hasta || 'T')}
@@ -764,7 +950,7 @@ function Local({
         )}
         {yo.rol === 'DIRECCION' && (
           <button className={vista === 'datos' ? 'activa' : ''} onClick={() => setVista('datos')}>
-            Cargar datos y configurar
+            {cerrado ? 'Datos cargados' : 'Cargar datos y configurar'}
           </button>
         )}
         {yo.rol === 'DIRECCION' && (
@@ -772,7 +958,15 @@ function Local({
             Cierre del trimestre
           </button>
         )}
+        <button className={vista === 'evolucion' ? 'activa' : ''} onClick={() => setVista('evolucion')}>
+          Histórico
+        </button>
       </div>
+      {cerrado && (
+        <div className="aviso">
+          {periodo.nombre} tiene los pagos cerrados desde el {cerrado.ts.slice(0, 10)}: se ve tal como se pagó y ya no se puede modificar.
+        </div>
+      )}
       {ilustrativo && (
         <div className="aviso">
           Este local tiene datos o umbrales marcados como ilustrativos (sembrado de ejemplo). No son cifras de la empresa: sustitúyelos por
@@ -785,10 +979,12 @@ function Local({
           {yo.rol === 'DIRECCION' && ' — completa la configuración en «Cargar datos y configurar».'}
         </div>
       )}
+      {vista === 'evolucion' && <Evolucion localId={localId} />}
       {vista === 'seguimiento' && calc && <Detalle calc={calc} modelo={modelo} rol={yo.rol} />}
       {vista === 'checklist' && datos && (
         <Checklist
-          key="m"
+          key={`m-${periodo.id}`}
+          soloLectura={!!cerrado}
           rol={yo.rol}
           diasEdicion={modelo?.diasEdicionChecklist ?? 5}
           periodoInicio={periodo.inicio}
@@ -803,7 +999,8 @@ function Local({
       )}
       {vista === 'checklist-dir' && datos && yo.rol === 'DIRECCION' && (
         <Checklist
-          key="d"
+          key={`d-${periodo.id}`}
+          soloLectura={!!cerrado}
           tipo="DIRECCION"
           periodoInicio={periodo.inicio}
           localId={localId}
@@ -817,6 +1014,8 @@ function Local({
       )}
       {vista === 'datos' && datos && yo.rol === 'DIRECCION' && (
         <Entrada
+          key={periodo.id}
+          soloLectura={!!cerrado}
           localId={localId}
           periodoId={periodo.id}
           meses={periodo.meses}
@@ -829,6 +1028,7 @@ function Local({
       )}
       {vista === 'cierre' && datos && yo.rol === 'DIRECCION' && (
         <Cierre
+          soloLectura={!!cerrado}
           localId={localId}
           periodoId={periodo.id}
           periodoNombre={periodo.nombre}
@@ -850,7 +1050,9 @@ function Cierre({
   kpis,
   datos,
   onCambio,
+  soloLectura = false,
 }: {
+  soloLectura?: boolean;
   localId: string;
   periodoId: string;
   periodoNombre: string;
@@ -885,37 +1087,39 @@ function Cierre({
           </button>
         </div>
       )}
-      <div className="form">
-        <label>
-          Fecha de extracción de datos
-          <input type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
-        </label>
-        <div>
-          <button
-            className="btn"
-            onClick={async () => {
-              try {
-                const r = await post(`liquidar/${localId}/${periodoId}`, { fecha_extraccion: fecha });
-                setMsg(`Cerrado: ${eur(r.resultado.pago)}.`);
-                onCambio();
-              } catch (e: any) {
-                setMsg(e.message);
-                if (/Faltan datos/.test(e.message) && confirm(`${e.message}\n\n¿Cerrar de todas formas, con esos indicadores a 0?`)) {
-                  try {
-                    const r = await post(`liquidar/${localId}/${periodoId}`, { fecha_extraccion: fecha, forzar: true });
-                    setMsg(`Cerrado forzando: ${eur(r.resultado.pago)}.`);
-                    onCambio();
-                  } catch (e2: any) {
-                    setMsg(e2.message);
+      {!soloLectura && (
+        <div className="form">
+          <label>
+            Fecha de extracción de datos
+            <input type="date" value={fecha} onChange={e => setFecha(e.target.value)} />
+          </label>
+          <div>
+            <button
+              className="btn"
+              onClick={async () => {
+                try {
+                  const r = await post(`liquidar/${localId}/${periodoId}`, { fecha_extraccion: fecha });
+                  setMsg(`Cerrado: ${eur(r.resultado.pago)}.`);
+                  onCambio();
+                } catch (e: any) {
+                  setMsg(e.message);
+                  if (/Faltan datos/.test(e.message) && confirm(`${e.message}\n\n¿Cerrar de todas formas, con esos indicadores a 0?`)) {
+                    try {
+                      const r = await post(`liquidar/${localId}/${periodoId}`, { fecha_extraccion: fecha, forzar: true });
+                      setMsg(`Cerrado forzando: ${eur(r.resultado.pago)}.`);
+                      onCambio();
+                    } catch (e2: any) {
+                      setMsg(e2.message);
+                    }
                   }
                 }
-              }
-            }}
-          >
-            {liq ? 'Volver a cerrar (sustituye la foto)' : 'Cerrar liquidación'}
-          </button>
+              }}
+            >
+              {liq ? 'Volver a cerrar (sustituye la foto)' : 'Cerrar liquidación'}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
       {msg && <p>{msg}</p>}
     </section>
   );

@@ -150,6 +150,14 @@ CREATE TABLE IF NOT EXISTS liquidaciones (
   local_id TEXT NOT NULL, periodo_id TEXT NOT NULL, fecha_extraccion TEXT NOT NULL,
   resultado TEXT NOT NULL, cerrada_por TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (local_id, periodo_id)
 );
+-- Pagos de un trimestre cerrados: foto completa e inmutable. A partir de aquí ese trimestre solo se lee, y se lee de la foto.
+CREATE TABLE IF NOT EXISTS pagos_cerrados (
+  periodo_id TEXT PRIMARY KEY, foto TEXT NOT NULL, cerrado_por TEXT NOT NULL, ts TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS pagos_cerrados_sin_cambios BEFORE UPDATE ON pagos_cerrados
+BEGIN SELECT RAISE(ABORT, 'Los pagos cerrados no se pueden modificar'); END;
+CREATE TRIGGER IF NOT EXISTS pagos_cerrados_sin_borrado BEFORE DELETE ON pagos_cerrados
+BEGIN SELECT RAISE(ABORT, 'Los pagos cerrados no se pueden borrar'); END;
 -- Registro de las copias de seguridad enviadas a Google Drive (bien o mal).
 CREATE TABLE IF NOT EXISTS copias_drive (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, motivo TEXT NOT NULL, nombre TEXT, ok INTEGER NOT NULL, detalle TEXT, autor TEXT

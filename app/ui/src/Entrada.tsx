@@ -11,6 +11,8 @@ type Props = {
   catalogo: any[];
   nombre: string;
   onCambio: () => void;
+  /** Trimestre con los pagos cerrados: se ven los datos, no se tocan. */
+  soloLectura?: boolean;
 };
 
 function useEnvio(onCambio: () => void) {
@@ -58,13 +60,15 @@ export function Entrada(p: Props) {
           </button>
         ))}
       </div>
-      {tab === 'ventas' && <Meses {...p} />}
-      {tab === 'uber' && <Uber {...p} />}
-      {tab === 'visita' && <Visita {...p} />}
-      {tab === 'ficha' && <Ficha {...p} />}
-      {tab === 'direccion' && <Direccion {...p} />}
-      {tab === 'puertas' && <Puertas {...p} />}
-      {tab === 'config' && <Config {...p} />}
+      <fieldset disabled={p.soloLectura} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        {tab === 'ventas' && <Meses {...p} />}
+        {tab === 'uber' && <Uber {...p} />}
+        {tab === 'visita' && <Visita {...p} />}
+        {tab === 'ficha' && <Ficha {...p} />}
+        {tab === 'direccion' && <Direccion {...p} />}
+        {tab === 'puertas' && <Puertas {...p} />}
+        {tab === 'config' && <Config {...p} />}
+      </fieldset>
       {tab === 'historial' && <Historial {...p} />}
     </>
   );
